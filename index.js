@@ -1,4 +1,5 @@
-const { Client, LocalAuth } = require('whatsapp-web.js');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
+const { Boom } = require('@hapi/boom');
 const QRCode = require('qrcode');
 const path = require('path');
 const { handleMessage } = require('./handlers/messageHandler');
@@ -8,50 +9,55 @@ const config = require('./config');
 
 const QR_IMAGE_PATH = path.join(__dirname, 'qr.png');
 
-const client = new Client({
-  authStrategy: new LocalAuth({ dataPath: config.sessionPath }),
-  puppeteer: {
-    headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--ignore-certificate-errors'],
-  },
-});
+async function startBot() {
+  const { state, saveCreds } = await useMultiFileAuthState(config.sessionPath);
 
-client.on('qr', async (qr) => {
-  logger.info('QR code received — saving to qr.png');
-  await QRCode.toFile(QR_IMAGE_PATH, qr, { width: 400 });
-  logger.info(`QR saved: ${QR_IMAGE_PATH}`);
-});
+  const sock = makeWASocket({
+    auth: state,
+    printQRInTerminal: false,
+  });
 
-client.on('authenticated', () => {
-  logger.info('Authenticated successfully.');
-});
+  sock.ev.on('connection.update', async (update) => {
+    const { connection, lastDisconnect, qr } = update;
 
-client.on('auth_failure', (msg) => {
-  logger.error(`Authentication failed: ${msg}`);
-});
+    if (qr) {
+      logger.info('QR code received — saving to qr.png');
+      await QRCode.toFile(QR_IMAGE_PATH, qr, { width: 400 });
+      logger.info(`QR saved at: ${QR_IMAGE_PATH} — open and scan with WhatsApp`);
+    }
 
-client.on('ready', () => {
-  logger.info(`${config.botName} bot is ready.`);
-  registerRoutines(client);
-});
+    if (connection === 'close') {
+      const shouldReconnect = lastDisconnect?.error instanceof Boom &&
+        lastDisconnect.error.output?.statusCode !== DisconnectReason.loggedOut;
 
-client.on('message', async (message) => {
-  try {
-    await handleMessage(client, message);
-  } catch (err) {
-    logger.error(`Message handling error: ${err.message}`);
-  }
-});
+      logger.warn(`Connection closed. Reconnect: ${shouldReconnect}`);
+      if (shouldReconnect) startBot();
+    }
 
-client.on('disconnected', (reason) => {
-  logger.warn(`Bot disconnected: ${reason}`);
-  process.exit(1);
-});
+    if (connection === 'open') {
+      logger.info(`${config.botName} bot is connected and ready.`);
+      registerRoutines(sock);
+    }
+  });
 
-process.on('SIGINT', async () => {
+  sock.ev.on('creds.update', saveCreds);
+
+  sock.ev.on('messages.upsert', async ({ messages }) => {
+    for (const message of messages) {
+      if (!message.key.fromMe) {
+        try {
+          await handleMessage(sock, message);
+        } catch (err) {
+          logger.error(`Message handling error: ${err.message}`);
+        }
+      }
+    }
+  });
+}
+
+process.on('SIGINT', () => {
   logger.info('Shutting down Wind bot...');
-  await client.destroy();
   process.exit(0);
 });
 
-client.initialize();
+startBot();

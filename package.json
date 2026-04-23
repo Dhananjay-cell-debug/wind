@@ -19,6 +19,7 @@
   },
   "homepage": "https://github.com/Dhananjay-cell-debug/wind#readme",
   "dependencies": {
+    "@whiskeysockets/baileys": "^7.0.0-rc.9",
     "dotenv": "^17.4.2",
     "node-cron": "^4.2.1",
     "qrcode": "^1.5.4",
