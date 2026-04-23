@@ -1,13 +1,13 @@
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
 const { Boom } = require('@hapi/boom');
-const QRCode = require('qrcode');
-const path = require('path');
 const { handleMessage } = require('./handlers/messageHandler');
 const { registerRoutines } = require('./routines');
 const logger = require('./logger');
 const config = require('./config');
 
-const QR_IMAGE_PATH = path.join(__dirname, 'qr.png');
+const PHONE_NUMBER = process.env.PHONE_NUMBER || '';
+let retryCount = 0;
+const MAX_RETRIES = 5;
 
 async function startBot() {
   const { state, saveCreds } = await useMultiFileAuthState(config.sessionPath);
@@ -17,24 +17,47 @@ async function startBot() {
     printQRInTerminal: false,
   });
 
-  sock.ev.on('connection.update', async (update) => {
-    const { connection, lastDisconnect, qr } = update;
+  // Use pairing code instead of QR — much more reliable
+  if (!sock.authState.creds.registered && PHONE_NUMBER) {
+    setTimeout(async () => {
+      try {
+        const code = await sock.requestPairingCode(PHONE_NUMBER);
+        logger.info(`\n\n  *** PAIRING CODE: ${code} ***\n  Go to WhatsApp > Linked Devices > Link with Phone Number\n`);
+      } catch (err) {
+        logger.error(`Pairing code error: ${err.message}`);
+      }
+    }, 3000);
+  } else if (!sock.authState.creds.registered) {
+    logger.warn('Set PHONE_NUMBER in .env to get a pairing code (e.g. PHONE_NUMBER=918652106713)');
+  }
 
-    if (qr) {
-      logger.info('QR code received — saving to qr.png');
-      await QRCode.toFile(QR_IMAGE_PATH, qr, { width: 400 });
-      logger.info(`QR saved at: ${QR_IMAGE_PATH} — open and scan with WhatsApp`);
-    }
+  sock.ev.on('connection.update', async (update) => {
+    const { connection, lastDisconnect } = update;
 
     if (connection === 'close') {
-      const shouldReconnect = lastDisconnect?.error instanceof Boom &&
-        lastDisconnect.error.output?.statusCode !== DisconnectReason.loggedOut;
+      const statusCode = lastDisconnect?.error instanceof Boom
+        ? lastDisconnect.error.output?.statusCode
+        : null;
+      const loggedOut = statusCode === DisconnectReason.loggedOut;
 
-      logger.warn(`Connection closed. Reconnect: ${shouldReconnect}`);
-      if (shouldReconnect) startBot();
+      if (loggedOut) {
+        logger.warn('Logged out. Delete the session/ folder and restart.');
+        process.exit(1);
+      }
+
+      if (retryCount < MAX_RETRIES) {
+        const delay = Math.min(1000 * 2 ** retryCount, 30000);
+        retryCount++;
+        logger.warn(`Connection closed (attempt ${retryCount}/${MAX_RETRIES}). Retrying in ${delay / 1000}s...`);
+        setTimeout(startBot, delay);
+      } else {
+        logger.error('Max retries reached. Exiting.');
+        process.exit(1);
+      }
     }
 
     if (connection === 'open') {
+      retryCount = 0;
       logger.info(`${config.botName} bot is connected and ready.`);
       registerRoutines(sock);
     }
