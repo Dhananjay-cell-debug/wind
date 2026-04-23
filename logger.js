@@ -1,7 +1,10 @@
 const fs = require('fs');
 const path = require('path');
 
-const logFile = path.join(__dirname, 'logs', `wind-${new Date().toISOString().split('T')[0]}.log`);
+const logsDir = path.join(__dirname, 'logs');
+if (!fs.existsSync(logsDir)) fs.mkdirSync(logsDir, { recursive: true });
+
+const logFile = path.join(logsDir, `wind-${new Date().toISOString().split('T')[0]}.log`);
 
 function log(level, message) {
   const line = `[${new Date().toISOString()}] [${level}] ${message}`;
