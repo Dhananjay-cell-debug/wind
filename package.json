@@ -1,0 +1,27 @@
+{
+  "name": "wind",
+  "version": "1.0.0",
+  "description": "Wind — WhatsApp automation bot",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Dhananjay-cell-debug/wind.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/Dhananjay-cell-debug/wind/issues"
+  },
+  "homepage": "https://github.com/Dhananjay-cell-debug/wind#readme",
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "node-cron": "^4.2.1",
+    "qrcode-terminal": "^0.12.0",
+    "whatsapp-web.js": "^1.34.6"
+  }
+}
